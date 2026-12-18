@@ -1,0 +1,30 @@
+@startuml context-as-is
+!include <C4/C4_Context>
+
+title WarmHouse - контекст текущей системы (As-Is)
+
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+
+AddRelTag("condition", $lineStyle=DashedLine(), $legendText="Связь по условию; в коде отсутствует")
+
+Person(user, "Пользователь", "Владелец дома: просматривает температуру и управляет отоплением")
+
+System(warmhouse, "WarmHouse - монолит", "Мониторинг температуры и управление отоплением по условию задания")
+
+System_Ext(sensors, "Датчики температуры", "Оборудование в домах; доступ к показаниям через API температуры")
+System_Ext(heating, "Контроллеры отопления", "Оборудование включения и выключения отопления; описано в условии")
+
+Rel_D(user, warmhouse, "Просматривает температуру; включает и выключает отопление", "Веб-интерфейс по условию")
+Rel_D(warmhouse, sensors, "Запрашивает температуру и получает показания", "HTTP/JSON — контракт клиента в коде")
+Rel_D(warmhouse, heating, "Передаёт команды включения и выключения", "Протокол не задан", $tags="condition")
+
+note right of warmhouse
+  В исходном коде реализован API датчиков.
+  Веб-интерфейс, управление отоплением
+  и реализация API температуры отсутствуют.
+end note
+
+SHOW_LEGEND()
+@enduml
