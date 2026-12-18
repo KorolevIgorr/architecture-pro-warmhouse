@@ -1,0 +1,382 @@
+openapi: 3.1.0
+info:
+  title: WarmHouse — Telemetry Service
+  version: 1.0.0
+  description: |-
+    Чтение текущей температуры и истории по праву READ на дом. Измерения собираются фоновым опросом. Пользовательский запрос читает хранилище и не обращается к датчикам. При недоступности оборудования сохранённое измерение остаётся доступным с вычисленной актуальностью; недоступность проверки прав или БД → 503.
+
+    Контракт целевой архитектуры WarmHouse. Адреса *.example — проектные; примеры содержат вымышленные значения. Все даты передаются в UTC (RFC 3339). Неизвестные поля запросов отклоняются. Пользователь определяется по sub проверенного JWT (iss, aud, exp и подпись), а не по userId из запроса.
+servers:
+- url: https://api.warmhouse.example
+  description: 'API Gateway: пользовательские маршруты'
+security:
+- bearerAuth: []
+paths:
+  /temperatures/current:
+    get:
+      operationId: telemetryCurrent
+      summary: Получить текущую температуру
+      tags:
+      - Температура
+      responses:
+        '200':
+          description: Получить текущую температуру
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentTemperature'
+              examples:
+                fresh:
+                  summary: Свежее показание
+                  value:
+                    sensorId: 00000000-0000-4000-8000-000000000004
+                    homeId: 00000000-0000-4000-8000-000000000002
+                    value: 22.5
+                    unit: °C
+                    measuredAt: '2026-12-18T09:00:00Z'
+                    status: FRESH
+                    maxAgeSeconds: 300
+                stale:
+                  summary: Устаревшее показание
+                  value:
+                    sensorId: 00000000-0000-4000-8000-000000000004
+                    homeId: 00000000-0000-4000-8000-000000000002
+                    value: 22.5
+                    unit: °C
+                    measuredAt: '2026-12-18T08:00:00Z'
+                    status: STALE
+                    maxAgeSeconds: 300
+                noData:
+                  summary: Измерений нет
+                  value:
+                    sensorId: 00000000-0000-4000-8000-000000000004
+                    homeId: 00000000-0000-4000-8000-000000000002
+                    value: null
+                    unit: null
+                    measuredAt: null
+                    status: NO_DATA
+                    maxAgeSeconds: 300
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: sensorId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: READ проверяется до чтения измерений. Выбирается последнее measuredAt для пары homeId
+        + sensorId. Возраст больше настроенного maxAgeSeconds → STALE, иначе FRESH. Нет записи → 200 NO_DATA
+        и null вместо значения/единицы/времени; наличие устройства этим ответом не подтверждается. maxAgeSeconds
+        задаётся сервером, пример — 300.
+  /temperatures/history:
+    get:
+      operationId: telemetryHistory
+      summary: Получить историю измерений
+      tags:
+      - Температура
+      responses:
+        '200':
+          description: Получить историю измерений
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeasurementPage'
+              example:
+                items:
+                - sensorId: 00000000-0000-4000-8000-000000000004
+                  homeId: 00000000-0000-4000-8000-000000000002
+                  value: 22.5
+                  unit: °C
+                  measuredAt: '2026-12-18T09:00:00Z'
+                  receivedAt: '2026-12-18T09:00:01Z'
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: sensorId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: READ; интервал [from, to), from < to, не более 31 суток за запрос; нарушение → 400.
+        Сортировка measuredAt ASC. В измерениях нет дублей (sensorId, measuredAt). Если данных нет, items
+        пуст и nextCursor=null. Каждая страница заново проверяет права.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access JWT, выданный Home Access Service.
+    serviceMTLS:
+      type: mutualTLS
+      description: Сертификат сервиса из доверенного центра. Идентификатор сервиса и разрешённые внутренние
+        маршруты проверяются по сертификату.
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      - requestId
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+      example:
+        code: FORBIDDEN
+        message: Недостаточно прав на дом.
+        requestId: req-example-1
+    Measurement:
+      type: object
+      additionalProperties: false
+      required:
+      - sensorId
+      - homeId
+      - value
+      - unit
+      - measuredAt
+      - receivedAt
+      properties:
+        sensorId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        value:
+          type: number
+          minimum: -9999.99
+          maximum: 9999.99
+          multipleOf: 0.01
+        unit:
+          type: string
+          enum:
+          - °C
+        measuredAt:
+          type: string
+          format: date-time
+        receivedAt:
+          type: string
+          format: date-time
+      description: Значение нормализовано в градусы Цельсия; measuredAt — время измерения оборудования,
+        receivedAt — время получения сервисом.
+    CurrentTemperature:
+      type: object
+      additionalProperties: false
+      required:
+      - sensorId
+      - homeId
+      - value
+      - unit
+      - measuredAt
+      - status
+      - maxAgeSeconds
+      properties:
+        sensorId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        value:
+          type:
+          - number
+          - 'null'
+          minimum: -9999.99
+          maximum: 9999.99
+          multipleOf: 0.01
+        unit:
+          type:
+          - string
+          - 'null'
+          enum:
+          - °C
+          - null
+        measuredAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        status:
+          type: string
+          enum:
+          - FRESH
+          - STALE
+          - NO_DATA
+        maxAgeSeconds:
+          type: integer
+          minimum: 1
+      oneOf:
+      - properties:
+          status:
+            type: string
+            enum:
+            - FRESH
+            - STALE
+          value:
+            type: number
+            minimum: -9999.99
+            maximum: 9999.99
+            multipleOf: 0.01
+          unit:
+            type: string
+            enum:
+            - °C
+          measuredAt:
+            type: string
+            format: date-time
+      - properties:
+          status:
+            const: NO_DATA
+          value:
+            type: 'null'
+          unit:
+            type: 'null'
+          measuredAt:
+            type: 'null'
+    MeasurementPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Measurement'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+  responses:
+    BadRequest:
+      description: Некорректные параметры или тело запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: JWT отсутствует, недействителен или просрочен; для входа — неверные учётные данные.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          description: Bearer для защищённых пользовательских маршрутов.
+    Forbidden:
+      description: Недостаточно прав на дом или внутренний маршрут.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Конфликт с текущим состоянием ресурса или нарушение уникальности.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Превышена частота запросов.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    Unavailable:
+      description: Хранилище или обязательный зависимый сервис недоступен. Проверка прав не обходится.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    InternalError:
+      description: Непредвиденная внутренняя ошибка. Ответ не содержит стек вызовов или секреты.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

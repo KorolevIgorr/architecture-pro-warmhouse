@@ -7,7 +7,7 @@ skinparam defaultFontName SansSerif
 skinparam shadowing false
 
 Container(gateway, "API Gateway", "Nginx", "Вход пользователя; дома и участники")
-Container(devices, "Device Service", "Java / Spring Boot", "Проверка прав на устройства дома")
+Container(devices, "Device Service", "JavaScript / Node.js", "Проверка прав на устройства дома")
 Container(telemetry, "Telemetry Service", "Python / FastAPI", "Проверка права просмотра температуры")
 Container(heating, "Heating Service", "Java / Spring Boot", "Проверка права управления отоплением")
 

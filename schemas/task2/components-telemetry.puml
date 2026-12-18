@@ -18,7 +18,7 @@ Container_Boundary(telemetry, "Telemetry Service · Python / FastAPI") {
     Component(repository, "Хранилище телеметрии", "SQLAlchemy / PostgreSQL", "Последние показания, история и lease; устранение дублей sensorId + measuredAt")
 }
 
-Container(devices, "Device Service", "Java / Spring Boot", "Реестр активных датчиков")
+Container(devices, "Device Service", "JavaScript / Node.js", "Реестр активных датчиков")
 Container(access, "Home Access Service", "Java / Spring Boot", "Публичные ключи JWT и права на дома")
 ContainerDb(db, "telemetry_db", "PostgreSQL", "Измерения и состояние фонового сбора")
 System_Ext(sensors, "Датчики / API температуры", "Возвращает значение, единицу измерения и время показания")

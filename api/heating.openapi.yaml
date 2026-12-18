@@ -1,0 +1,494 @@
+openapi: 3.1.0
+info:
+  title: WarmHouse — Heating Service
+  version: 1.0.0
+  description: |-
+    Управление отоплением: READ для просмотра, CONTROL для команд. Контроллер и homeId проверяются через Device Service; homeId и requestedByUserId не принимаются в теле команды. Команда сохраняется до ответа 202, исполняется фоновым worker; очередь долговечна, порядок FIFO по контроллеру. UNKNOWN блокирует следующую команду до сверки состояния.
+
+    Контракт целевой архитектуры WarmHouse. Адреса *.example — проектные; примеры содержат вымышленные значения. Все даты передаются в UTC (RFC 3339). Неизвестные поля запросов отклоняются. Пользователь определяется по sub проверенного JWT (iss, aud, exp и подпись), а не по userId из запроса.
+servers:
+- url: https://api.warmhouse.example
+  description: 'API Gateway: пользовательские маршруты'
+security:
+- bearerAuth: []
+paths:
+  /heating/commands:
+    post:
+      operationId: heatingCreateCommand
+      summary: Принять команду включения или выключения
+      tags:
+      - Команды
+      responses:
+        '202':
+          description: Принять команду включения или выключения
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              example:
+                commandId: 00000000-0000-4000-8000-000000000006
+                controllerId: 00000000-0000-4000-8000-000000000005
+                homeId: 00000000-0000-4000-8000-000000000002
+                requestedByUserId: 00000000-0000-4000-8000-000000000001
+                targetEnabled: true
+                status: PENDING
+                createdAt: '2026-12-18T09:00:00Z'
+                startedAt: null
+                finishedAt: null
+                lastError: null
+          headers:
+            Location:
+              schema:
+                type: string
+              example: /heating/commands/00000000-0000-4000-8000-000000000006
+              description: Путь проверки статуса созданной команды.
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+              example: 2
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '200':
+          description: Повтор ранее принятой команды; её текущий статус.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              example:
+                commandId: 00000000-0000-4000-8000-000000000006
+                controllerId: 00000000-0000-4000-8000-000000000005
+                homeId: 00000000-0000-4000-8000-000000000002
+                requestedByUserId: 00000000-0000-4000-8000-000000000001
+                targetEnabled: true
+                status: PENDING
+                createdAt: '2026-12-18T09:00:00Z'
+                startedAt: null
+                finishedAt: null
+                lastError: null
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandInput'
+            example:
+              controllerId: 00000000-0000-4000-8000-000000000005
+              targetEnabled: true
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[A-Za-z0-9._:-]+$
+        description: Уникальный ключ операции в пределах controllerId. Сохраняется на весь срок хранения
+          команды. Повтор проверяет актуальные права пользователя.
+      description: CONTROL на дом контроллера; требуются ACTIVE и SET_HEATING. Новый ключ → 202 после
+        сохранения PENDING. Повтор (controllerId, ключ) с тем же targetEnabled → 200 с исходной командой
+        и её текущим статусом, без новой очереди. Повтор ключа с другим targetEnabled → 409. Проверка
+        ключа и вставка атомарны. 202 означает приём, а не физическое включение. При сетевой ошибке клиент
+        повторяет запрос с тем же ключом. Отключённый/неподдерживающий устройство контроллер → 409.
+    get:
+      operationId: heatingListCommands
+      summary: Получить команды дома
+      tags:
+      - Команды
+      responses:
+        '200':
+          description: Получить команды дома
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandPage'
+              example:
+                items:
+                - commandId: 00000000-0000-4000-8000-000000000006
+                  controllerId: 00000000-0000-4000-8000-000000000005
+                  homeId: 00000000-0000-4000-8000-000000000002
+                  requestedByUserId: 00000000-0000-4000-8000-000000000001
+                  targetEnabled: true
+                  status: PENDING
+                  createdAt: '2026-12-18T09:00:00Z'
+                  startedAt: null
+                  finishedAt: null
+                  lastError: null
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: controllerId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/CommandStatus'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: READ; только команды указанного дома, порядок queue_sequence DESC. Сам номер очереди
+        не является частью публичного ответа.
+  /heating/commands/{commandId}:
+    get:
+      operationId: heatingGetCommand
+      summary: Получить состояние команды
+      tags:
+      - Команды
+      responses:
+        '200':
+          description: Получить состояние команды
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              example:
+                commandId: 00000000-0000-4000-8000-000000000006
+                controllerId: 00000000-0000-4000-8000-000000000005
+                homeId: 00000000-0000-4000-8000-000000000002
+                requestedByUserId: 00000000-0000-4000-8000-000000000001
+                targetEnabled: true
+                status: PENDING
+                createdAt: '2026-12-18T09:00:00Z'
+                startedAt: null
+                finishedAt: null
+                lastError: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: commandId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: 'READ на homeId сохранённой команды. PENDING / RUNNING / UNKNOWN возвращаются как HTTP
+        200: это бизнес-состояния, а не ошибки HTTP. UNKNOWN сверяется worker с оборудованием по commandId;
+        SUCCEEDED выставляется только после подтверждения.'
+  /heating/controllers/{controllerId}/state:
+    get:
+      operationId: heatingControllerState
+      summary: Получить желаемое и подтверждённое состояние
+      tags:
+      - Состояние отопления
+      responses:
+        '200':
+          description: Получить желаемое и подтверждённое состояние
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllerState'
+              example:
+                controllerId: 00000000-0000-4000-8000-000000000005
+                homeId: 00000000-0000-4000-8000-000000000002
+                desiredEnabled: true
+                desiredCommandId: 00000000-0000-4000-8000-000000000006
+                reportedEnabled: null
+                reportedCommandId: null
+                reportedAt: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: controllerId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: READ на дом из реестра. При отсутствии команд — 200 с nullable desired*/reported*.
+        Пользовательское чтение не опрашивает оборудование; сверка выполняется worker.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access JWT, выданный Home Access Service.
+    serviceMTLS:
+      type: mutualTLS
+      description: Сертификат сервиса из доверенного центра. Идентификатор сервиса и разрешённые внутренние
+        маршруты проверяются по сертификату.
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      - requestId
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+      example:
+        code: FORBIDDEN
+        message: Недостаточно прав на дом.
+        requestId: req-example-1
+    CommandInput:
+      type: object
+      additionalProperties: false
+      required:
+      - controllerId
+      - targetEnabled
+      properties:
+        controllerId:
+          type: string
+          format: uuid
+        targetEnabled:
+          type: boolean
+    CommandStatus:
+      type: string
+      enum:
+      - PENDING
+      - RUNNING
+      - SUCCEEDED
+      - FAILED
+      - UNKNOWN
+    Command:
+      type: object
+      additionalProperties: false
+      required:
+      - commandId
+      - controllerId
+      - homeId
+      - requestedByUserId
+      - targetEnabled
+      - status
+      - createdAt
+      - startedAt
+      - finishedAt
+      - lastError
+      properties:
+        commandId:
+          type: string
+          format: uuid
+        controllerId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        requestedByUserId:
+          type: string
+          format: uuid
+        targetEnabled:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/CommandStatus'
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        finishedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        lastError:
+          type:
+          - string
+          - 'null'
+      description: SUCCEEDED — подтверждены commandId и целевое состояние. FAILED — явный отказ. UNKNOWN
+        — таймаут/потеря ответа; это не подтверждение неисполнения. lastError содержит безопасное описание
+        без внутренних адресов и секретов.
+    CommandPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Command'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+    ControllerState:
+      type: object
+      additionalProperties: false
+      required:
+      - controllerId
+      - homeId
+      - desiredEnabled
+      - desiredCommandId
+      - reportedEnabled
+      - reportedCommandId
+      - reportedAt
+      properties:
+        controllerId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        desiredEnabled:
+          type:
+          - boolean
+          - 'null'
+        desiredCommandId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        reportedEnabled:
+          type:
+          - boolean
+          - 'null'
+        reportedCommandId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        reportedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      description: До первой команды desired* = null, записи состояния в БД ещё нет. reported* = null
+        до первого подтверждения. Желаемое состояние не означает фактическое; reportedAt показывает время
+        последнего подтверждения. Новая команда не стирает предыдущее подтверждённое состояние.
+  responses:
+    BadRequest:
+      description: Некорректные параметры или тело запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: JWT отсутствует, недействителен или просрочен; для входа — неверные учётные данные.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          description: Bearer для защищённых пользовательских маршрутов.
+    Forbidden:
+      description: Недостаточно прав на дом или внутренний маршрут.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Конфликт с текущим состоянием ресурса или нарушение уникальности.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Превышена частота запросов.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    Unavailable:
+      description: Хранилище или обязательный зависимый сервис недоступен. Проверка прав не обходится.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    InternalError:
+      description: Непредвиденная внутренняя ошибка. Ответ не содержит стек вызовов или секреты.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

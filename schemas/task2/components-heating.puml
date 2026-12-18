@@ -20,7 +20,7 @@ Container_Boundary(heating, "Heating Service · Java / Spring Boot") {
 }
 
 Container(access, "Home Access Service", "Java / Spring Boot", "Публичные ключи JWT и права на дома")
-Container(devices, "Device Service", "Java / Spring Boot", "Реестр контроллеров")
+Container(devices, "Device Service", "JavaScript / Node.js", "Реестр контроллеров")
 ContainerDb(db, "heating_db", "PostgreSQL", "Команды; желаемое и последнее подтверждённое состояние")
 System_Ext(controllers, "API контроллеров отопления", "Принимает commandId и ON/OFF; повтор commandId не исполняется дважды; возвращает состояние и commandId")
 

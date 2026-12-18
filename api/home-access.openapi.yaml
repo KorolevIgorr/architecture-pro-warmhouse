@@ -1,0 +1,979 @@
+openapi: 3.1.0
+info:
+  title: WarmHouse — Home Access Service
+  version: 1.0.0
+  description: |-
+    Учётные записи, аутентификация, дома и права. Владелец имеет READ, CONTROL и MANAGE; участник VIEWER — READ, OPERATOR — READ и CONTROL. Отзыв членства применяется при следующей проверке прав, независимо от срока JWT. Logout отзывает refresh-сессию; уже выданный access JWT действует до exp (15 минут).
+
+    Контракт целевой архитектуры WarmHouse. Адреса *.example — проектные; примеры содержат вымышленные значения. Все даты передаются в UTC (RFC 3339). Неизвестные поля запросов отклоняются. Пользователь определяется по sub проверенного JWT (iss, aud, exp и подпись), а не по userId из запроса.
+servers:
+- url: https://api.warmhouse.example
+  description: 'API Gateway: пользовательские маршруты'
+security:
+- bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      operationId: accessRegister
+      summary: Создать учётную запись
+      tags:
+      - Аутентификация
+      responses:
+        '201':
+          description: Создать учётную запись
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                userId: 00000000-0000-4000-8000-000000000001
+                email: owner@example.com
+                displayName: Игорь
+                createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: owner@example.com
+              password: example-long-password
+              displayName: Игорь
+      security: []
+  /auth/login:
+    post:
+      operationId: accessLogin
+      summary: Войти и получить токены
+      tags:
+      - Аутентификация
+      responses:
+        '200':
+          description: Войти и получить токены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+              example:
+                accessToken: access-token-example
+                tokenType: Bearer
+                expiresIn: 900
+                refreshToken: refresh-token-example
+                refreshExpiresIn: 2592000
+                user:
+                  userId: 00000000-0000-4000-8000-000000000001
+                  email: owner@example.com
+                  displayName: Игорь
+                  createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: owner@example.com
+              password: example-long-password
+      security: []
+  /auth/refresh:
+    post:
+      operationId: accessRefresh
+      summary: Обновить токены
+      tags:
+      - Аутентификация
+      responses:
+        '200':
+          description: Обновить токены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tokens'
+              example:
+                accessToken: access-token-example
+                tokenType: Bearer
+                expiresIn: 900
+                refreshToken: refresh-token-example
+                refreshExpiresIn: 2592000
+                user:
+                  userId: 00000000-0000-4000-8000-000000000001
+                  email: owner@example.com
+                  displayName: Игорь
+                  createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              refreshToken: refresh-token-example
+      description: 'Refresh-токен одноразовый: замена и отзыв старого выполняются атомарно. Повтор отозванного
+        токена → 401 и отзыв семейства сессий; клиент выполняет обновление последовательно. В БД хранится
+        только хэш токена.'
+      security: []
+  /auth/logout:
+    post:
+      operationId: accessLogout
+      summary: Отозвать refresh-сессию
+      tags:
+      - Аутентификация
+      responses:
+        '204':
+          description: Отозвать refresh-сессию
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              refreshToken: refresh-token-example
+      description: Идемпотентный отзыв переданного refresh-токена. Неизвестный или уже отозванный токен
+        также даёт 204; access JWT действует до exp.
+      security: []
+  /auth/me:
+    get:
+      operationId: accessMe
+      summary: Получить свой профиль
+      tags:
+      - Аутентификация
+      responses:
+        '200':
+          description: Получить свой профиль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                userId: 00000000-0000-4000-8000-000000000001
+                email: owner@example.com
+                displayName: Игорь
+                createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /.well-known/jwks.json:
+    get:
+      operationId: accessJwks
+      summary: Получить публичные ключи JWT
+      tags:
+      - Внутренний API
+      responses:
+        '200':
+          description: Получить публичные ключи JWT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWKS'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: max-age=300
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      description: Доступен Device, Telemetry и Heating Service. Ключи кэшируются с учётом Cache-Control;
+        неизвестный kid требует обновления. Закрытые ключи не возвращаются.
+      security:
+      - serviceMTLS: []
+      servers:
+      - url: https://home-access.internal.example
+        description: Только внутренняя сеть; API Gateway этот маршрут не публикует.
+  /homes:
+    get:
+      operationId: accessListHomes
+      summary: Получить доступные дома
+      tags:
+      - Дома
+      responses:
+        '200':
+          description: Получить доступные дома
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomePage'
+              example:
+                items:
+                - homeId: 00000000-0000-4000-8000-000000000002
+                  ownerUserId: 00000000-0000-4000-8000-000000000001
+                  name: Дом
+                  address: null
+                  createdAt: '2026-12-18T09:00:00Z'
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: Только дома владельца или участника; порядок homeId ASC.
+    post:
+      operationId: accessCreateHome
+      summary: Создать дом
+      tags:
+      - Дома
+      responses:
+        '201':
+          description: Создать дом
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Home'
+              example:
+                homeId: 00000000-0000-4000-8000-000000000002
+                ownerUserId: 00000000-0000-4000-8000-000000000001
+                name: Дом
+                address: null
+                createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomeInput'
+            example:
+              name: Дом
+      description: ownerUserId устанавливается из JWT; присвоить владельцем другого пользователя нельзя.
+  /homes/{homeId}:
+    get:
+      operationId: accessGetHome
+      summary: Получить дом
+      tags:
+      - Дома
+      responses:
+        '200':
+          description: Получить дом
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Home'
+              example:
+                homeId: 00000000-0000-4000-8000-000000000002
+                ownerUserId: 00000000-0000-4000-8000-000000000001
+                name: Дом
+                address: null
+                createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: Требуется READ.
+    patch:
+      operationId: accessUpdateHome
+      summary: Изменить дом
+      tags:
+      - Дома
+      responses:
+        '200':
+          description: Изменить дом
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Home'
+              example:
+                homeId: 00000000-0000-4000-8000-000000000002
+                ownerUserId: 00000000-0000-4000-8000-000000000001
+                name: Загородный дом
+                address: null
+                createdAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomePatch'
+            example:
+              name: Загородный дом
+      parameters:
+      - name: homeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: Только владелец (MANAGE). Смена владельца и удаление дома этим контрактом не предусмотрены.
+  /homes/{homeId}/members:
+    get:
+      operationId: accessListMembers
+      summary: Получить участников дома
+      tags:
+      - Участники
+      responses:
+        '200':
+          description: Получить участников дома
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: Только MANAGE; порядок userId ASC. Владелец указан в Home.ownerUserId, отдельная запись
+        членства ему не требуется.
+  /homes/{homeId}/members/{userId}:
+    put:
+      operationId: accessSetMember
+      summary: Добавить участника или изменить его роль
+      tags:
+      - Участники
+      responses:
+        '200':
+          description: Добавить участника или изменить его роль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+            example:
+              role: VIEWER
+      parameters:
+      - name: homeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: Только владелец (MANAGE). userId — существующий пользователь. Владельца нельзя удалить
+        или понизить через членство (409). DELETE отсутствующего участника → 204; PUT повторного состава
+        → тот же результат.
+    delete:
+      operationId: accessRemoveMember
+      summary: Удалить участника
+      tags:
+      - Участники
+      responses:
+        '204':
+          description: Удалить участника
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: Только владелец (MANAGE). userId — существующий пользователь. Владельца нельзя удалить
+        или понизить через членство (409). DELETE отсутствующего участника → 204; PUT повторного состава
+        → тот же результат.
+  /internal/permissions/check:
+    post:
+      operationId: accessCheckPermission
+      summary: Проверить право пользователя на дом
+      tags:
+      - Внутренний API
+      responses:
+        '200':
+          description: Проверить право пользователя на дом
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionResult'
+              example:
+                allowed: true
+                homeId: 00000000-0000-4000-8000-000000000002
+                action: READ
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermissionCheck'
+            example:
+              homeId: 00000000-0000-4000-8000-000000000002
+              action: READ
+      description: mTLS и JWT требуются одновременно. Разрешены Device, Telemetry и Heating Service. userId
+        берётся из sub JWT. Отсутствие членства или дома → 200 с allowed=false. 403 означает запрещённого
+        сервисного клиента; ошибка/таймаут проверки не заменяются allowed=true.
+      security:
+      - serviceMTLS: []
+        bearerAuth: []
+      servers:
+      - url: https://home-access.internal.example
+        description: Только внутренняя сеть; API Gateway этот маршрут не публикует.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access JWT, выданный Home Access Service.
+    serviceMTLS:
+      type: mutualTLS
+      description: Сертификат сервиса из доверенного центра. Идентификатор сервиса и разрешённые внутренние
+        маршруты проверяются по сертификату.
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      - requestId
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+      example:
+        code: FORBIDDEN
+        message: Недостаточно прав на дом.
+        requestId: req-example-1
+    User:
+      type: object
+      additionalProperties: false
+      required:
+      - userId
+      - email
+      - displayName
+      - createdAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        createdAt:
+          type: string
+          format: date-time
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      - password
+      - displayName
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+    Tokens:
+      type: object
+      additionalProperties: false
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
+      - refreshToken
+      - refreshExpiresIn
+      - user
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          enum:
+          - Bearer
+        expiresIn:
+          type: integer
+          const: 900
+        refreshToken:
+          type: string
+        refreshExpiresIn:
+          type: integer
+          minimum: 1
+        user:
+          $ref: '#/components/schemas/User'
+    HomeInput:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+    HomePatch:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+      minProperties: 1
+    Home:
+      type: object
+      additionalProperties: false
+      required:
+      - homeId
+      - ownerUserId
+      - name
+      - address
+      - createdAt
+      properties:
+        homeId:
+          type: string
+          format: uuid
+        ownerUserId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        address:
+          type:
+          - string
+          - 'null'
+        createdAt:
+          type: string
+          format: date-time
+    HomePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Home'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+    MemberRole:
+      type: string
+      enum:
+      - VIEWER
+      - OPERATOR
+    MemberInput:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      properties:
+        role:
+          $ref: '#/components/schemas/MemberRole'
+    Membership:
+      type: object
+      additionalProperties: false
+      required:
+      - homeId
+      - userId
+      - role
+      - createdAt
+      properties:
+        homeId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        role:
+          $ref: '#/components/schemas/MemberRole'
+        createdAt:
+          type: string
+          format: date-time
+    MemberPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Membership'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+    PermissionCheck:
+      type: object
+      additionalProperties: false
+      required:
+      - homeId
+      - action
+      properties:
+        homeId:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum:
+          - READ
+          - CONTROL
+          - MANAGE
+    PermissionResult:
+      type: object
+      additionalProperties: false
+      required:
+      - allowed
+      - homeId
+      - action
+      properties:
+        allowed:
+          type: boolean
+        homeId:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum:
+          - READ
+          - CONTROL
+          - MANAGE
+    JWK:
+      type: object
+      additionalProperties: false
+      required:
+      - kty
+      - use
+      - alg
+      - kid
+      - n
+      - e
+      properties:
+        kty:
+          type: string
+          enum:
+          - RSA
+        use:
+          type: string
+          enum:
+          - sig
+        alg:
+          type: string
+          enum:
+          - RS256
+        kid:
+          type: string
+          minLength: 1
+        n:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+        e:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+    JWKS:
+      type: object
+      additionalProperties: false
+      required:
+      - keys
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/JWK'
+          minItems: 1
+  responses:
+    BadRequest:
+      description: Некорректные параметры или тело запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: JWT отсутствует, недействителен или просрочен; для входа — неверные учётные данные.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          description: Bearer для защищённых пользовательских маршрутов.
+    Forbidden:
+      description: Недостаточно прав на дом или внутренний маршрут.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Конфликт с текущим состоянием ресурса или нарушение уникальности.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Превышена частота запросов.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    Unavailable:
+      description: Хранилище или обязательный зависимый сервис недоступен. Проверка прав не обходится.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    InternalError:
+      description: Непредвиденная внутренняя ошибка. Ответ не содержит стек вызовов или секреты.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

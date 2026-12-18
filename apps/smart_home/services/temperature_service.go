@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -37,7 +38,7 @@ func NewTemperatureService(baseURL string) *TemperatureService {
 
 // GetTemperature fetches temperature data for a specific location
 func (s *TemperatureService) GetTemperature(location string) (*TemperatureResponse, error) {
-	url := fmt.Sprintf("%s/temperature?location=%s", s.BaseURL, location)
+	url := fmt.Sprintf("%s/temperature?location=%s", s.BaseURL, url.QueryEscape(location))
 
 	resp, err := s.HTTPClient.Get(url)
 	if err != nil {
@@ -46,7 +47,7 @@ func (s *TemperatureService) GetTemperature(location string) (*TemperatureRespon
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		return nil, &RemoteError{resp.StatusCode, "Temperature request failed"}
 	}
 
 	var temperatureResp TemperatureResponse
@@ -68,7 +69,7 @@ func (s *TemperatureService) GetTemperatureByID(sensorID string) (*TemperatureRe
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		return nil, &RemoteError{resp.StatusCode, "Temperature request failed"}
 	}
 
 	var temperatureResp TemperatureResponse

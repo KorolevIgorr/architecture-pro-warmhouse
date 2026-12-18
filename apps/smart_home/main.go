@@ -17,18 +17,30 @@ import (
 )
 
 func main() {
-	// Set up database connection
-	dbURL := getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/smarthome")
-	database, err := db.New(dbURL)
-	if err != nil {
-		log.Fatalf("Unable to connect to database: %v\n", err)
+	deviceURL := os.Getenv("DEVICE_SERVICE_URL")
+	telemetryURL := os.Getenv("TELEMETRY_SERVICE_URL")
+	var store handlers.SensorStore
+	if deviceURL != "" {
+		store = services.NewRemoteSensorStore(deviceURL, telemetryURL)
+		log.Println("Device operations delegated to Device Service")
+	} else {
+		if telemetryURL != "" {
+			log.Fatal("TELEMETRY_SERVICE_URL requires DEVICE_SERVICE_URL")
+		}
+		dbURL := getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/smarthome")
+		database, err := db.New(dbURL)
+		if err != nil {
+			log.Fatalf("Unable to connect to database: %v", err)
+		}
+		defer database.Close()
+		store = database
 	}
-	defer database.Close()
-
-	log.Println("Connected to database successfully")
 
 	// Initialize temperature service
 	temperatureAPIURL := getEnv("TEMPERATURE_API_URL", "http://temperature-api:8081")
+	if telemetryURL != "" {
+		temperatureAPIURL = telemetryURL
+	}
 	temperatureService := services.NewTemperatureService(temperatureAPIURL)
 	log.Printf("Temperature service initialized with API URL: %s\n", temperatureAPIURL)
 
@@ -46,8 +58,12 @@ func main() {
 	apiRoutes := router.Group("/api/v1")
 
 	// Register sensor routes
-	sensorHandler := handlers.NewSensorHandler(database, temperatureService)
+	sensorHandler := handlers.NewSensorHandler(store, temperatureService)
+	sensorHandler.StrictTemperature = telemetryURL != ""
 	sensorHandler.RegisterRoutes(apiRoutes)
+	if telemetryURL != "" {
+		apiRoutes.Any("/telemetry/*path", handlers.TelemetryProxy(telemetryURL))
+	}
 
 	// Start server
 	srv := &http.Server{

@@ -13,7 +13,7 @@ System_Boundary(warmhouse, "WarmHouse") {
     Container(web, "Веб-приложение", "TypeScript / React", "Вход, дома, устройства, температура и состояние команд отопления")
     Container(gateway, "API Gateway", "Nginx", "Единая точка входа; TLS, маршрутизация и ограничение частоты запросов")
 
-    Container(devices, "Device Service", "Java / Spring Boot", "Регистрация датчиков и контроллеров; привязка к дому; отключение устройств")
+    Container(devices, "Device Service", "JavaScript / Node.js", "Регистрация датчиков и контроллеров; привязка к дому; отключение устройств")
     Container(telemetry, "Telemetry Service", "Python / FastAPI", "Фоновый сбор показаний; текущая температура, история и актуальность данных")
     Container(heating, "Heating Service", "Java / Spring Boot", "Команды включения/выключения; фоновое исполнение и подтверждённое состояние")
     Container(access, "Home Access Service", "Java / Spring Boot", "Учётные записи, вход и JWT; дома, участники и права доступа")

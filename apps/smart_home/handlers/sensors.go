@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"smarthome/db"
 	"smarthome/models"
 	"smarthome/services"
 
@@ -16,12 +15,13 @@ import (
 
 // SensorHandler handles sensor-related requests
 type SensorHandler struct {
-	DB                 *db.DB
+	DB                 SensorStore
 	TemperatureService *services.TemperatureService
+	StrictTemperature  bool
 }
 
 // NewSensorHandler creates a new SensorHandler
-func NewSensorHandler(db *db.DB, temperatureService *services.TemperatureService) *SensorHandler {
+func NewSensorHandler(db SensorStore, temperatureService *services.TemperatureService) *SensorHandler {
 	return &SensorHandler{
 		DB:                 db,
 		TemperatureService: temperatureService,
@@ -46,7 +46,7 @@ func (h *SensorHandler) RegisterRoutes(router *gin.RouterGroup) {
 func (h *SensorHandler) GetSensors(c *gin.Context) {
 	sensors, err := h.DB.GetSensors(context.Background())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		storeError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -61,6 +61,10 @@ func (h *SensorHandler) GetSensors(c *gin.Context) {
 				sensors[i].LastUpdated = tempData.Timestamp
 				log.Printf("Updated temperature data for sensor %d from external API", sensor.ID)
 			} else {
+				if h.StrictTemperature {
+					c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Telemetry service unavailable"})
+					return
+				}
 				log.Printf("Failed to fetch temperature data for sensor %d: %v", sensor.ID, err)
 			}
 		}
@@ -79,7 +83,7 @@ func (h *SensorHandler) GetSensorByID(c *gin.Context) {
 
 	sensor, err := h.DB.GetSensorByID(context.Background(), id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Sensor not found"})
+		storeError(c, err, http.StatusNotFound)
 		return
 	}
 
@@ -93,6 +97,10 @@ func (h *SensorHandler) GetSensorByID(c *gin.Context) {
 			sensor.LastUpdated = tempData.Timestamp
 			log.Printf("Updated temperature data for sensor %d from external API", sensor.ID)
 		} else {
+			if h.StrictTemperature {
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Telemetry service unavailable"})
+				return
+			}
 			log.Printf("Failed to fetch temperature data for sensor %d: %v", sensor.ID, err)
 		}
 	}
@@ -111,9 +119,11 @@ func (h *SensorHandler) GetTemperatureByLocation(c *gin.Context) {
 	// Fetch temperature data from the external API
 	tempData, err := h.TemperatureService.GetTemperature(location)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": fmt.Sprintf("Failed to fetch temperature data: %v", err),
-		})
+		status := http.StatusInternalServerError
+		if h.StrictTemperature {
+			status = http.StatusServiceUnavailable
+		}
+		storeError(c, err, status)
 		return
 	}
 
@@ -138,7 +148,7 @@ func (h *SensorHandler) CreateSensor(c *gin.Context) {
 
 	sensor, err := h.DB.CreateSensor(context.Background(), sensorCreate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		storeError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -161,7 +171,7 @@ func (h *SensorHandler) UpdateSensor(c *gin.Context) {
 
 	sensor, err := h.DB.UpdateSensor(context.Background(), id, sensorUpdate)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		storeError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -178,7 +188,7 @@ func (h *SensorHandler) DeleteSensor(c *gin.Context) {
 
 	err = h.DB.DeleteSensor(context.Background(), id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		storeError(c, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -194,8 +204,8 @@ func (h *SensorHandler) UpdateSensorValue(c *gin.Context) {
 	}
 
 	var request struct {
-		Value  float64 `json:"value" binding:"required"`
-		Status string  `json:"status" binding:"required"`
+		Value  *float64 `json:"value" binding:"required"`
+		Status string   `json:"status" binding:"required"`
 	}
 
 	if err := c.ShouldBindJSON(&request); err != nil {
@@ -203,9 +213,9 @@ func (h *SensorHandler) UpdateSensorValue(c *gin.Context) {
 		return
 	}
 
-	err = h.DB.UpdateSensorValue(context.Background(), id, request.Value, request.Status)
+	err = h.DB.UpdateSensorValue(context.Background(), id, *request.Value, request.Status)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		storeError(c, err, http.StatusInternalServerError)
 		return
 	}
 
