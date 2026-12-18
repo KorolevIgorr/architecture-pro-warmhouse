@@ -1,0 +1,46 @@
+@startuml components-telemetry
+!include <C4/C4_Component>
+
+title WarmHouse — C4 Components — Telemetry Service (To-Be)
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+
+Container(gateway, "API Gateway", "Nginx", "Просмотр температуры и истории")
+
+Container_Boundary(telemetry, "Telemetry Service · Python / FastAPI") {
+    Component(api, "API температуры", "FastAPI", "JWT; GET /temperatures/current и /temperatures/history; homeId и sensorId")
+    Component(queries, "Чтение температуры", "Python / TemperatureQueryService", "Чтение по homeId и sensorId; значение, время и статус FRESH / STALE / NO_DATA")
+    Component(collector, "Сбор телеметрии", "Python / asyncio / scheduler", "Фоновый опрос; ограниченный параллелизм; lease на датчик между экземплярами")
+    Component(devicesClient, "Клиент реестра устройств", "Async HTTPS client", "Активные датчики: sensorId, внешний ID и доверенный homeId")
+    Component(temperatureClient, "Адаптер API температуры", "Async HTTPS client", "Таймаут на датчик; проверка формата, единицы измерения и времени показания")
+    Component(accessClient, "Клиент доступа к домам", "HTTPS client / JWT verifier", "Кэш JWKS; проверка JWT и права просмотра homeId; отказ при недоступности проверки")
+    Component(repository, "Хранилище телеметрии", "SQLAlchemy / PostgreSQL", "Последние показания, история и lease; устранение дублей sensorId + measuredAt")
+}
+
+Container(devices, "Device Service", "Java / Spring Boot", "Реестр активных датчиков")
+Container(access, "Home Access Service", "Java / Spring Boot", "Публичные ключи JWT и права на дома")
+ContainerDb(db, "telemetry_db", "PostgreSQL", "Измерения и состояние фонового сбора")
+System_Ext(sensors, "Датчики / API температуры", "Возвращает значение, единицу измерения и время показания")
+
+Rel_D(gateway, api, "GET /temperatures/...", "HTTPS / JSON; JWT")
+Rel_D(api, queries, "Запрашивает данные для пользователя и дома")
+Rel(api, accessClient, "Проверяет JWT")
+Rel(queries, accessClient, "requireRead(userId, homeId)")
+Rel_D(queries, repository, "Последнее измерение / история; фильтр homeId + sensorId")
+Rel(collector, devicesClient, "Получает список активных датчиков")
+Rel(collector, temperatureClient, "Опрашивает датчики независимо от чтения API")
+Rel(collector, repository, "Получает lease; сохраняет измерение с homeId из реестра")
+Rel_D(devicesClient, devices, "GET /internal/sensors?active=true", "HTTPS / JSON; mTLS")
+Rel_D(temperatureClient, sensors, "GET /temperature/{externalId}", "HTTPS / JSON")
+Rel_D(accessClient, access, "JWKS; /internal/permissions/check", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel_D(repository, db, "Читает и изменяет только telemetry_db", "SQL / TLS")
+
+note bottom of queries
+  Просмотр температуры читает БД и не запускает опрос датчиков.
+  При превышении maxAge показание помечается STALE.
+  При отсутствии измерений возвращается NO_DATA, а не 0 °C.
+end note
+
+SHOW_LEGEND()
+@enduml

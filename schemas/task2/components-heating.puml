@@ -1,0 +1,49 @@
+@startuml components-heating
+!include <C4/C4_Component>
+
+title WarmHouse — C4 Components — Heating Service (To-Be)
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam footerFontSize 12
+
+Container(gateway, "API Gateway", "Nginx", "Команды пользователя и просмотр результата")
+
+Container_Boundary(heating, "Heating Service · Java / Spring Boot") {
+    Component(api, "API отопления", "Spring MVC / Spring Security", "JWT; POST /heating/commands → 202 + commandId; GET команды / состояния")
+    Component(commands, "Управление командами", "Java", "Права на дом; проверка контроллера; SET ON/OFF; Idempotency-Key; запись команды до ответа 202")
+    Component(worker, "Исполнение команд", "Java / scheduler", "Очередь из БД; lease и FIFO по контроллеру; подтверждение исполнения и сверка UNKNOWN")
+    Component(accessClient, "Клиент доступа к домам", "HTTPS client / JWT verifier", "Кэш JWKS; проверка JWT; права просмотра или управления конкретным домом")
+    Component(devicesClient, "Клиент реестра устройств", "HTTPS client", "homeId, внешний ID, тип, возможности и активность контроллера")
+    Component(controllerClient, "Адаптер контроллеров", "HTTPS client", "Идемпотентный SET ON/OFF с commandId; чтение подтверждённого состояния; таймаут")
+    Component(repository, "Хранилище команд", "Spring Data JDBC", "Команды, очередь и состояния; уникальный ключ controllerId + Idempotency-Key; lease на контроллер")
+}
+
+Container(access, "Home Access Service", "Java / Spring Boot", "Публичные ключи JWT и права на дома")
+Container(devices, "Device Service", "Java / Spring Boot", "Реестр контроллеров")
+ContainerDb(db, "heating_db", "PostgreSQL", "Команды; желаемое и последнее подтверждённое состояние")
+System_Ext(controllers, "API контроллеров отопления", "Принимает commandId и ON/OFF; повтор commandId не исполняется дважды; возвращает состояние и commandId")
+
+Rel_D(gateway, api, "POST с Idempotency-Key; GET статуса", "HTTPS / JSON; JWT")
+Rel_D(api, commands, "Принимает команду / запрашивает результат")
+Rel(api, accessClient, "Проверяет JWT")
+Rel(commands, accessClient, "Проверяет право READ или CONTROL на homeId")
+Rel(commands, devicesClient, "Проверяет контроллер и его дом")
+Rel(commands, repository, "Сохраняет PENDING; читает результат; проверяет повтор ключа")
+Rel(worker, repository, "Выбирает PENDING / UNKNOWN; сохраняет результат; продлевает lease")
+Rel(worker, devicesClient, "Проверяет активность перед отправкой")
+Rel(worker, controllerClient, "Исполняет SET; сверяет результат по commandId")
+Rel_D(accessClient, access, "JWKS; /internal/permissions/check", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel_D(devicesClient, devices, "GET /internal/controllers/{id}", "HTTPS / JSON; mTLS")
+Rel_D(controllerClient, controllers, "PUT /controllers/{id}/state; GET /controllers/{id}/state", "HTTPS / JSON; commandId")
+Rel_D(repository, db, "Читает и изменяет только heating_db", "SQL / TLS")
+
+SHOW_LEGEND()
+
+left footer
+  Повтор ключа с другим ON/OFF → 409.
+  202 → команда принята; SUCCEEDED → подтверждены commandId и состояние.
+  Явный отказ → FAILED; таймаут / потеря ответа → UNKNOWN и сверка состояния.
+  Новая команда ждёт завершения или сверки предыдущей.
+endfooter
+@enduml

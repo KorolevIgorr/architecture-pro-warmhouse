@@ -1,0 +1,45 @@
+@startuml components-access
+!include <C4/C4_Component>
+
+title WarmHouse — C4 Components — Home Access Service (To-Be)
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+
+Container(gateway, "API Gateway", "Nginx", "Вход пользователя; дома и участники")
+Container(devices, "Device Service", "Java / Spring Boot", "Проверка прав на устройства дома")
+Container(telemetry, "Telemetry Service", "Python / FastAPI", "Проверка права просмотра температуры")
+Container(heating, "Heating Service", "Java / Spring Boot", "Проверка права управления отоплением")
+
+Container_Boundary(access, "Home Access Service · Java / Spring Boot") {
+    Component(authApi, "API аутентификации", "Spring MVC", "POST /auth/login, /refresh, /logout")
+    Component(homesApi, "API домов", "Spring MVC / Spring Security", "JWT; /homes и участники; изменение состава только владельцем")
+    Component(policyApi, "API проверки доступа", "Spring MVC / mTLS", "GET JWKS; POST /internal/permissions/check: JWT пользователя, homeId и READ / CONTROL / MANAGE")
+    Component(auth, "Аутентификация и токены", "Spring Security / Java", "Проверка хэша пароля; подпись и проверка JWT; JWKS; ротация refresh-сессий")
+    Component(policy, "Дома и права доступа", "Java", "Создание дома с владельцем; участники и роли; проверка пользователя, homeId и действия")
+    Component(repository, "Хранилище пользователей и домов", "Spring Data JDBC", "Учётные записи, хэши паролей, дома, роли участников и refresh-сессии")
+}
+
+ContainerDb(db, "access_db", "PostgreSQL", "Пользователи, дома, членство и сессии")
+
+Rel_D(gateway, authApi, "Вход и обновление / отзыв refresh-сессии", "HTTPS / JSON")
+Rel_D(gateway, homesApi, "Дома и участники", "HTTPS / JSON; JWT")
+Rel_D(devices, policyApi, "JWKS; проверка прав", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel_D(telemetry, policyApi, "JWKS; проверка READ", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel_D(heating, policyApi, "JWKS; проверка READ / CONTROL", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel_D(authApi, auth, "Вход / обновление / завершение сессии")
+Rel(homesApi, auth, "Проверяет JWT и извлекает userId")
+Rel_D(homesApi, policy, "Создаёт дом; проверяет владельца при изменениях")
+Rel(policyApi, auth, "Проверяет JWT пользователя; предоставляет JWKS")
+Rel_D(policyApi, policy, "Проверяет актуальное членство и роль")
+Rel(auth, repository, "Учётные записи и refresh-сессии")
+Rel(policy, repository, "Дома, участники и роли")
+Rel_D(repository, db, "Читает и изменяет только access_db", "SQL / TLS")
+
+note bottom of policyApi
+  userId определяется из проверенного JWT, а не из тела запроса.
+  Сервисная идентификация не даёт прав пользователя на дом.
+end note
+
+SHOW_LEGEND()
+@enduml

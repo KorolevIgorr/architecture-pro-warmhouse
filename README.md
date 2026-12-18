@@ -117,15 +117,43 @@ plantuml -charset UTF-8 -tsvg schemas/task1/context-as-is.puml
 
 **Диаграмма контейнеров (Containers)**
 
-Добавьте диаграмму.
+![C4 Containers: WarmHouse To-Be](schemas/task2/containers.svg)
+
+[PlantUML](schemas/task2/containers.puml) · [SVG](schemas/task2/containers.svg)
 
 **Диаграмма компонентов (Components)**
 
-Добавьте диаграмму для каждого из выделенных микросервисов.
+**Управление устройствами — Device Service**
+
+![C4 Components: Device Service](schemas/task2/components-devices.svg)
+
+[PlantUML](schemas/task2/components-devices.puml) · [SVG](schemas/task2/components-devices.svg)
+
+**Мониторинг температуры — Telemetry Service**
+
+![C4 Components: Telemetry Service](schemas/task2/components-telemetry.svg)
+
+[PlantUML](schemas/task2/components-telemetry.puml) · [SVG](schemas/task2/components-telemetry.svg)
+
+**Управление отоплением — Heating Service**
+
+![C4 Components: Heating Service](schemas/task2/components-heating.svg)
+
+[PlantUML](schemas/task2/components-heating.puml) · [SVG](schemas/task2/components-heating.svg)
+
+**Пользователи и доступ к домам — Home Access Service**
+
+![C4 Components: Home Access Service](schemas/task2/components-access.svg)
+
+[PlantUML](schemas/task2/components-access.puml) · [SVG](schemas/task2/components-access.svg)
 
 **Диаграмма кода (Code)**
 
-Добавьте одну диаграмму или несколько.
+**Чтение температуры — Telemetry Service**
+
+![C4 Code: чтение температуры](schemas/task2/code-temperature-query.svg)
+
+[PlantUML](schemas/task2/code-temperature-query.puml) · [SVG](schemas/task2/code-temperature-query.svg)
 
 # Задание 3. Разработка ER-диаграммы
 
