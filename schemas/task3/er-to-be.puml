@@ -1,0 +1,186 @@
+@startuml er-to-be
+' Information Engineering notation: https://plantuml.com/ie-diagram
+title WarmHouse — ER-диаграмма (To-Be)
+top to bottom direction
+hide circle
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam nodesep 65
+skinparam ranksep 80
+
+package "Home Access Service · access_db" #EAF3FA {
+    entity "Пользователи\nusers" as users {
+        * user_id : uuid <<PK>>
+        --
+        * email : varchar(320) <<UQ>>
+        * password_hash : varchar(255)
+        * display_name : varchar(100)
+        * created_at : timestamptz
+        disabled_at : timestamptz
+    }
+
+    entity "Дома\nhomes" as homes {
+        * home_id : uuid <<PK>>
+        --
+        * owner_user_id : uuid <<FK users>>
+        * name : varchar(100)
+        address : text
+        * created_at : timestamptz
+    }
+
+    entity "Участники дома\nhome_memberships" as memberships {
+        * home_id : uuid <<PK, FK homes>>
+        * user_id : uuid <<PK, FK users>>
+        --
+        * role : varchar(16)
+        * created_at : timestamptz
+    }
+
+    entity "Refresh-сессии\nrefresh_sessions" as sessions {
+        * session_id : uuid <<PK>>
+        --
+        * user_id : uuid <<FK users>>
+        * family_id : uuid
+        * token_hash : char(64) <<UQ>>
+        * created_at : timestamptz
+        * expires_at : timestamptz
+        revoked_at : timestamptz
+    }
+}
+
+package "Device Service · devices_db" #ECF7ED {
+    entity "Комнаты\nrooms" as rooms {
+        * room_id : uuid <<PK>>
+        --
+        * home_id : uuid <<REF homes>>
+        * name : varchar(100)
+        --
+        UQ (home_id, name)
+        UQ (room_id, home_id)
+    }
+
+    entity "Устройства\ndevices" as devices {
+        * device_id : uuid <<PK>>
+        --
+        * home_id : uuid <<REF homes>>
+        room_id : uuid <<FK rooms>>
+        * external_id : varchar(128)
+        * device_type : varchar(32)
+        * name : varchar(100)
+        * registration_status : varchar(16)
+        * registered_at : timestamptz
+        --
+        UQ (device_type, external_id)
+        FK (room_id, home_id) → rooms
+    }
+
+    entity "Возможности устройства\ndevice_capabilities" as capabilities {
+        * device_id : uuid <<PK, FK devices>>
+        * capability_code : varchar(32) <<PK>>
+    }
+}
+
+package "Telemetry Service · telemetry_db" #FFF5DF {
+    entity "Измерения температуры\ntemperature_measurements" as measurements {
+        * sensor_id : uuid <<PK, REF devices>>
+        * measured_at : timestamptz <<PK>>
+        --
+        * home_id : uuid <<REF homes>>
+        * value : numeric(6,2)
+        * unit : varchar(8)
+        * received_at : timestamptz
+        --
+        INDEX (home_id, sensor_id, measured_at DESC)
+    }
+
+    entity "Аренда фонового опроса\nsensor_poll_leases" as pollLeases {
+        * sensor_id : uuid <<PK, REF devices>>
+        --
+        lease_owner : varchar(128)
+        lease_until : timestamptz
+        * lease_token : bigint
+        * next_poll_at : timestamptz
+    }
+}
+
+package "Heating Service · heating_db" #F4EBFA {
+    entity "Команды отопления\nheating_commands" as commands {
+        * command_id : uuid <<PK>>
+        --
+        * controller_id : uuid <<REF devices>>
+        * home_id : uuid <<REF homes>>
+        * requested_by_user_id : uuid <<REF users>>
+        * idempotency_key : varchar(128)
+        * target_enabled : boolean
+        * status : varchar(16)
+        * queue_sequence : bigint <<identity, UQ>>
+        * created_at : timestamptz
+        started_at : timestamptz
+        finished_at : timestamptz
+        last_error : text
+        --
+        UQ (controller_id, idempotency_key)
+        UQ (controller_id, command_id)
+        INDEX (controller_id, queue_sequence)
+    }
+
+    entity "Состояние отопления\nheating_controller_state" as heatingState {
+        * controller_id : uuid <<PK, REF devices>>
+        --
+        * home_id : uuid <<REF homes>>
+        * desired_enabled : boolean
+        * desired_command_id : uuid <<FK commands>>
+        reported_enabled : boolean
+        reported_command_id : uuid <<FK commands>>
+        reported_at : timestamptz
+        lease_owner : varchar(128)
+        lease_until : timestamptz
+        * lease_token : bigint
+        --
+        FK (controller_id, desired_command_id) → commands
+        FK (controller_id, reported_command_id) → commands
+    }
+}
+
+users ||--o{ homes : "владеет"
+users ||--o{ memberships : "участвует"
+homes ||--o{ memberships : "имеет участников"
+users ||--o{ sessions : "имеет сессии"
+
+homes ||..o{ rooms : "home_id"
+homes ||..o{ devices : "home_id"
+rooms |o--o{ devices : "0..1 комната устройства"
+devices ||--o{ capabilities : "поддерживает"
+
+devices ||..o{ measurements : "SENSOR: sensor_id"
+devices ||..o| pollLeases : "SENSOR: sensor_id"
+devices ||..o{ commands : "HEATING_CONTROLLER: controller_id"
+devices ||..o| heatingState : "HEATING_CONTROLLER: controller_id"
+users ||..o{ commands : "requested_by_user_id"
+
+commands ||--o| heatingState : "желаемое: desired_command_id"
+commands |o--o| heatingState : "подтверждённое: reported_command_id"
+
+legend bottom left
+  PK — первичный ключ; несколько PK в сущности образуют составной ключ.
+  FK — внешний ключ внутри одной БД; UQ — уникальность; * — NOT NULL.
+  REF и пунктир — ссылка по ID между сервисами; внешнего ключа между БД нет.
+  || — ровно один; |o — ноль или один; o{ — ноль или много.
+
+  Владелец дома указан в homes.owner_user_id и имеет все права.
+  Роли участников: VIEWER → READ; OPERATOR → READ + CONTROL; MANAGE — только владелец.
+  Типы устройств: SENSOR / HEATING_CONTROLLER; регистрация: ACTIVE / DISABLED.
+  Возможности: READ_TEMPERATURE / SET_HEATING; отключение не удаляет историю.
+  home_id устройства неизменяем; комната должна принадлежать тому же дому (составной FK).
+
+  В телеметрии и отоплении home_id сохраняется из реестра устройств, а не из запроса пользователя.
+  REF homes и REF users указывают на home_id и user_id; REF devices — на device_id.
+  Текущая температура — последнее measured_at; FRESH / STALE / NO_DATA вычисляются при чтении.
+  Lease — временное право на опрос / исполнение; lease_token проверяется при записи результата в БД.
+  Очередь команд хранится в heating_commands; порядок по queue_sequence для каждого контроллера.
+  Статусы команд: PENDING / RUNNING / SUCCEEDED / FAILED / UNKNOWN.
+  Состояние контроллера создаётся при первой команде; reported_* до подтверждения равны NULL.
+  desired_* — желаемое состояние; reported_* — подтверждённое оборудованием.
+endlegend
+@enduml

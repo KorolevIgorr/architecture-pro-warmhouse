@@ -1,0 +1,83 @@
+@startuml code-temperature-query
+' C4 Code uses UML classes: https://c4model.com/diagrams/code
+
+title WarmHouse — C4 Code — Telemetry Service\nКомпонент «Чтение температуры» (Python, To-Be)
+top to bottom direction
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "Чтение температуры" #EAF3FA {
+    class TemperatureQueryService {
+        - readings: TelemetryReadPort
+        - access: HomeAccessPort
+        - freshness: FreshnessPolicy
+        + current(userId, homeId, sensorId, now): CurrentTemperature
+        + history(userId, homeId, sensorId, start, end): list[Measurement]
+    }
+
+    class FreshnessPolicy {
+        - maxAge: timedelta
+        + evaluate(measuredAt, now): TemperatureStatus
+    }
+
+    class Measurement <<frozen dataclass>> {
+        + sensorId: UUID
+        + homeId: UUID
+        + value: Decimal
+        + unit: str
+        + measuredAt: datetime
+        + receivedAt: datetime
+    }
+
+    class CurrentTemperature <<frozen dataclass>> {
+        + sensorId: UUID
+        + homeId: UUID
+        + value: Decimal | None
+        + unit: str | None
+        + measuredAt: datetime | None
+        + status: TemperatureStatus
+    }
+
+    enum TemperatureStatus {
+        FRESH
+        STALE
+        NO_DATA
+    }
+
+    interface TelemetryReadPort <<Protocol>> {
+        + latest(homeId, sensorId): Measurement | None
+        + history(homeId, sensorId, start, end): list[Measurement]
+    }
+
+    interface HomeAccessPort <<Protocol>> {
+        + requireRead(userId, homeId): None
+    }
+}
+
+TemperatureQueryService --> HomeAccessPort : 1. проверка прав
+TemperatureQueryService --> TelemetryReadPort : 2. чтение по дому и датчику
+TemperatureQueryService --> FreshnessPolicy : 3. проверка актуальности
+TemperatureQueryService ..> CurrentTemperature : создаёт ответ
+TelemetryReadPort ..> Measurement : возвращает
+FreshnessPolicy ..> TemperatureStatus : определяет
+CurrentTemperature --> TemperatureStatus
+
+HomeAccessPort -[hidden]right-> TelemetryReadPort
+HomeAccessPort -[hidden]down-> FreshnessPolicy
+FreshnessPolicy -[hidden]right-> CurrentTemperature
+FreshnessPolicy -[hidden]down-> Measurement
+Measurement -[hidden]right-> TemperatureStatus
+
+legend bottom left
+  Реализация TelemetryReadPort — компонент «Хранилище телеметрии».
+  Реализация HomeAccessPort — компонент «Клиент доступа к домам».
+  Нет доступа → ошибка до чтения измерений.
+  Нет измерения → NO_DATA, value и measuredAt равны None.
+  Возраст > maxAge → STALE; иначе → FRESH.
+  Чтение не вызывает API оборудования.
+endlegend
+
+@enduml

@@ -1,0 +1,40 @@
+@startuml components-devices
+!include <C4/C4_Component>
+
+title WarmHouse — C4 Components — Device Service (To-Be)
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+
+Container(gateway, "API Gateway", "Nginx", "Пользовательские запросы к устройствам")
+Container(telemetry, "Telemetry Service", "Python / FastAPI", "Получает список активных датчиков для фонового опроса")
+Container(heating, "Heating Service", "Java / Spring Boot", "Получает данные контроллера перед выполнением команды")
+
+Container_Boundary(devices, "Device Service · JavaScript / Node.js") {
+    Component(api, "API устройств", "node:http / JWT verifier", "JWT для пользователя; mTLS для сервисов; отдельные права для внутренних маршрутов")
+    Component(registry, "Реестр устройств", "JavaScript", "Регистрация, просмотр и отключение; sensor/controller; неизменяемая привязка homeId")
+    Component(accessClient, "Клиент доступа к домам", "HTTPS client / JWT verifier", "Кэш JWKS; проверка JWT; проверка прав на homeId для пользовательских операций")
+    Component(repository, "Хранилище устройств", "JavaScript / pg", "Устройства, внешние ID и возможности; уникальность регистрации; отключение без удаления истории")
+}
+
+Container(access, "Home Access Service", "Java / Spring Boot", "Публичные ключи JWT и права на дома")
+ContainerDb(db, "devices_db", "PostgreSQL", "Реестр датчиков и контроллеров")
+
+Rel_D(gateway, api, "Пользовательские операции /devices", "HTTPS / JSON; JWT")
+Rel_D(telemetry, api, "GET /internal/sensors?active=true", "HTTPS / JSON; mTLS")
+Rel_D(heating, api, "GET /internal/controllers/{id}", "HTTPS / JSON; mTLS")
+Rel_D(api, registry, "Выполняет операцию с идентифицированным субъектом")
+Rel(api, accessClient, "Проверяет подпись, срок и назначение JWT")
+Rel(registry, accessClient, "Проверяет права на дом устройства")
+Rel_D(registry, repository, "Читает / сохраняет Device")
+Rel_D(accessClient, access, "JWKS; /internal/permissions/check", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel_D(repository, db, "Читает и изменяет только devices_db", "SQL / TLS")
+
+note bottom of registry
+  При изменении устройства homeId берётся из реестра.
+  Фоновый сбор и отопление получают данные через API,
+  без прямого доступа к таблицам devices_db.
+end note
+
+SHOW_LEGEND()
+@enduml

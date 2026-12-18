@@ -1,0 +1,1030 @@
+openapi: 3.1.0
+info:
+  title: WarmHouse — Device Service
+  version: 1.0.0
+  description: |-
+    Реестр устройств и комнат. READ позволяет просмотр, MANAGE — регистрацию, изменение и отключение. homeId устройства и комнаты неизменяемы. Комната и устройство должны принадлежать одному дому. Уникальность устройства: (deviceType, externalId). Отключение сохраняет запись и историю измерений.
+
+    Контракт целевой архитектуры WarmHouse. Адреса *.example — проектные; примеры содержат вымышленные значения. Все даты передаются в UTC (RFC 3339). Неизвестные поля запросов отклоняются. Пользователь определяется по sub проверенного JWT (iss, aud, exp и подпись), а не по userId из запроса.
+servers:
+- url: https://api.warmhouse.example
+  description: 'API Gateway: пользовательские маршруты'
+security:
+- bearerAuth: []
+paths:
+  /devices:
+    get:
+      operationId: devicesList
+      summary: Получить устройства дома
+      tags:
+      - Устройства
+      responses:
+        '200':
+          description: Получить устройства дома
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePage'
+              example:
+                items:
+                - deviceId: 00000000-0000-4000-8000-000000000004
+                  homeId: 00000000-0000-4000-8000-000000000002
+                  roomId: 00000000-0000-4000-8000-000000000003
+                  externalId: '1'
+                  deviceType: SENSOR
+                  name: Датчик в гостиной
+                  registrationStatus: ACTIVE
+                  capabilities:
+                  - READ_TEMPERATURE
+                  registeredAt: '2026-12-18T09:00:00Z'
+                - deviceId: 00000000-0000-4000-8000-000000000005
+                  homeId: 00000000-0000-4000-8000-000000000002
+                  roomId: 00000000-0000-4000-8000-000000000003
+                  externalId: '1'
+                  deviceType: HEATING_CONTROLLER
+                  name: Контроллер отопления
+                  registrationStatus: ACTIVE
+                  capabilities:
+                  - SET_HEATING
+                  registeredAt: '2026-12-18T09:00:00Z'
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: roomId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: deviceType
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - SENSOR
+          - HEATING_CONTROLLER
+      - name: registrationStatus
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: READ; порядок deviceId ASC. При отсутствии фильтра статуса возвращаются и отключённые
+        устройства.
+    post:
+      operationId: devicesCreate
+      summary: Зарегистрировать устройство
+      tags:
+      - Устройства
+      responses:
+        '201':
+          description: Зарегистрировать устройство
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+              example:
+                deviceId: 00000000-0000-4000-8000-000000000004
+                homeId: 00000000-0000-4000-8000-000000000002
+                roomId: 00000000-0000-4000-8000-000000000003
+                externalId: '1'
+                deviceType: SENSOR
+                name: Датчик в гостиной
+                registrationStatus: ACTIVE
+                capabilities:
+                - READ_TEMPERATURE
+                registeredAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceInput'
+            example:
+              homeId: 00000000-0000-4000-8000-000000000002
+              roomId: 00000000-0000-4000-8000-000000000003
+              externalId: '1'
+              deviceType: SENSOR
+              name: Датчик в гостиной
+              capabilities:
+              - READ_TEMPERATURE
+      description: MANAGE; дом должен существовать, roomId должен относиться к нему. Дубликат (deviceType,
+        externalId) → 409, включая ранее отключённое устройство.
+  /devices/{deviceId}:
+    get:
+      operationId: devicesGet
+      summary: Получить устройство
+      tags:
+      - Устройства
+      responses:
+        '200':
+          description: Получить устройство
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+              example:
+                deviceId: 00000000-0000-4000-8000-000000000004
+                homeId: 00000000-0000-4000-8000-000000000002
+                roomId: 00000000-0000-4000-8000-000000000003
+                externalId: '1'
+                deviceType: SENSOR
+                name: Датчик в гостиной
+                registrationStatus: ACTIVE
+                capabilities:
+                - READ_TEMPERATURE
+                registeredAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: READ; homeId для проверки прав берётся из сохранённой записи.
+    patch:
+      operationId: devicesUpdate
+      summary: Изменить устройство
+      tags:
+      - Устройства
+      responses:
+        '200':
+          description: Изменить устройство
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+              example:
+                deviceId: 00000000-0000-4000-8000-000000000004
+                homeId: 00000000-0000-4000-8000-000000000002
+                roomId: 00000000-0000-4000-8000-000000000003
+                externalId: '1'
+                deviceType: SENSOR
+                name: Датчик у окна
+                registrationStatus: ACTIVE
+                capabilities:
+                - READ_TEMPERATURE
+                registeredAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePatch'
+            example:
+              name: Датчик у окна
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: MANAGE; homeId для проверки прав берётся из реестра. Повторное включение задаётся registrationStatus:ACTIVE.
+    delete:
+      operationId: devicesDisable
+      summary: Отключить устройство
+      tags:
+      - Устройства
+      responses:
+        '204':
+          description: Отключить устройство
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: MANAGE; устанавливает DISABLED без физического удаления. Повтор даёт 204. Не отключает
+        отопление физически; прекращает новые опросы/команды после проверки статуса реестра.
+  /devices/rooms:
+    get:
+      operationId: devicesListRooms
+      summary: Получить комнаты дома
+      tags:
+      - Комнаты
+      responses:
+        '200':
+          description: Получить комнаты дома
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomPage'
+              example:
+                items:
+                - roomId: 00000000-0000-4000-8000-000000000003
+                  homeId: 00000000-0000-4000-8000-000000000002
+                  name: Гостиная
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: homeId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: READ; порядок roomId ASC.
+    post:
+      operationId: devicesCreateRoom
+      summary: Создать комнату
+      tags:
+      - Комнаты
+      responses:
+        '201':
+          description: Создать комнату
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+              example:
+                roomId: 00000000-0000-4000-8000-000000000003
+                homeId: 00000000-0000-4000-8000-000000000002
+                name: Гостиная
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoomInput'
+            example:
+              homeId: 00000000-0000-4000-8000-000000000002
+              name: Гостиная
+      description: MANAGE; имя комнаты уникально в доме.
+  /devices/rooms/{roomId}:
+    patch:
+      operationId: devicesUpdateRoom
+      summary: Переименовать комнату
+      tags:
+      - Комнаты
+      responses:
+        '200':
+          description: Переименовать комнату
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+              example:
+                roomId: 00000000-0000-4000-8000-000000000003
+                homeId: 00000000-0000-4000-8000-000000000002
+                name: Кухня
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoomPatch'
+            example:
+              name: Кухня
+      parameters:
+      - name: roomId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: MANAGE на дом комнаты; homeId неизменяем.
+    delete:
+      operationId: devicesDeleteRoom
+      summary: Удалить пустую комнату
+      tags:
+      - Комнаты
+      responses:
+        '204':
+          description: Удалить пустую комнату
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: roomId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: MANAGE; если остались привязанные устройства, включая отключённые, → 409. Сначала снять
+        их привязку через PATCH устройства.
+  /internal/sensors:
+    get:
+      operationId: devicesActiveSensors
+      summary: Получить активные датчики для опроса
+      tags:
+      - Внутренний API
+      responses:
+        '200':
+          description: Получить активные датчики для опроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensorPage'
+              example:
+                items:
+                - deviceId: 00000000-0000-4000-8000-000000000004
+                  homeId: 00000000-0000-4000-8000-000000000002
+                  roomId: 00000000-0000-4000-8000-000000000003
+                  externalId: '1'
+                  deviceType: SENSOR
+                  name: Датчик в гостиной
+                  registrationStatus: ACTIVE
+                  capabilities:
+                  - READ_TEMPERATURE
+                  registeredAt: '2026-12-18T09:00:00Z'
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: active
+        in: query
+        required: false
+        schema:
+          type: boolean
+          const: true
+          default: true
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        description: Непрозрачный курсор из nextCursor. Параметры фильтра при переходе не изменяются;
+          неподходящий курсор → 400.
+      description: Только Telemetry Service. Возвращает SENSOR с READ_TEMPERATURE и статусом ACTIVE из
+        всех домов, включая внешний ID и доверенный homeId. Порядок deviceId ASC. Изменения между страницами
+        подхватываются следующим циклом опроса.
+      security:
+      - serviceMTLS: []
+      servers:
+      - url: https://devices.internal.example
+        description: Только внутренняя сеть; API Gateway этот маршрут не публикует.
+  /internal/controllers/{id}:
+    get:
+      operationId: devicesInternalController
+      summary: Получить контроллер перед исполнением команды
+      tags:
+      - Внутренний API
+      responses:
+        '200':
+          description: Получить контроллер перед исполнением команды
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Controller'
+              example:
+                deviceId: 00000000-0000-4000-8000-000000000005
+                homeId: 00000000-0000-4000-8000-000000000002
+                roomId: 00000000-0000-4000-8000-000000000003
+                externalId: '1'
+                deviceType: HEATING_CONTROLLER
+                name: Контроллер отопления
+                registrationStatus: ACTIVE
+                capabilities:
+                - SET_HEATING
+                registeredAt: '2026-12-18T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      description: Только Heating Service. Возвращает и отключённый контроллер, чтобы вызывающий сервис
+        проверил статус. Устройство другого типа → 404. Приём/исполнение команды допустимы только для
+        ACTIVE с SET_HEATING.
+      security:
+      - serviceMTLS: []
+      servers:
+      - url: https://devices.internal.example
+        description: Только внутренняя сеть; API Gateway этот маршрут не публикует.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access JWT, выданный Home Access Service.
+    serviceMTLS:
+      type: mutualTLS
+      description: Сертификат сервиса из доверенного центра. Идентификатор сервиса и разрешённые внутренние
+        маршруты проверяются по сертификату.
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      - requestId
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+      example:
+        code: FORBIDDEN
+        message: Недостаточно прав на дом.
+        requestId: req-example-1
+    Device:
+      type: object
+      additionalProperties: false
+      required:
+      - deviceId
+      - homeId
+      - roomId
+      - externalId
+      - deviceType
+      - name
+      - registrationStatus
+      - capabilities
+      - registeredAt
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceType:
+          type: string
+          enum:
+          - SENSOR
+          - HEATING_CONTROLLER
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        registrationStatus:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+        capabilities:
+          type: array
+          items:
+            type: string
+            enum:
+            - READ_TEMPERATURE
+            - SET_HEATING
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+        registeredAt:
+          type: string
+          format: date-time
+      allOf:
+      - if:
+          properties:
+            deviceType:
+              const: SENSOR
+        then:
+          properties:
+            capabilities:
+              contains:
+                const: READ_TEMPERATURE
+      - if:
+          properties:
+            deviceType:
+              const: HEATING_CONTROLLER
+        then:
+          properties:
+            capabilities:
+              contains:
+                const: SET_HEATING
+    DeviceInput:
+      type: object
+      additionalProperties: false
+      required:
+      - homeId
+      - externalId
+      - deviceType
+      - name
+      - capabilities
+      properties:
+        homeId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceType:
+          type: string
+          enum:
+          - SENSOR
+          - HEATING_CONTROLLER
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        capabilities:
+          type: array
+          items:
+            type: string
+            enum:
+            - READ_TEMPERATURE
+            - SET_HEATING
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+      description: roomId можно не указывать (null). SENSOR должен поддерживать READ_TEMPERATURE, HEATING_CONTROLLER
+        — SET_HEATING; несоответствие → 400. Статус при регистрации ACTIVE.
+      allOf:
+      - if:
+          properties:
+            deviceType:
+              const: SENSOR
+        then:
+          properties:
+            capabilities:
+              contains:
+                const: READ_TEMPERATURE
+      - if:
+          properties:
+            deviceType:
+              const: HEATING_CONTROLLER
+        then:
+          properties:
+            capabilities:
+              contains:
+                const: SET_HEATING
+    DevicePatch:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        roomId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        registrationStatus:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+      minProperties: 1
+      description: capabilities, externalId, deviceType и homeId неизменяемы. roomId:null снимает привязку
+        к комнате.
+    DevicePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+    ActiveSensor:
+      type: object
+      additionalProperties: false
+      required:
+      - deviceId
+      - homeId
+      - roomId
+      - externalId
+      - deviceType
+      - name
+      - registrationStatus
+      - capabilities
+      - registeredAt
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceType:
+          const: SENSOR
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        registrationStatus:
+          const: ACTIVE
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+            enum:
+            - READ_TEMPERATURE
+            - SET_HEATING
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          contains:
+            const: READ_TEMPERATURE
+        registeredAt:
+          type: string
+          format: date-time
+    SensorPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActiveSensor'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+    Controller:
+      type: object
+      additionalProperties: false
+      required:
+      - deviceId
+      - homeId
+      - roomId
+      - externalId
+      - deviceType
+      - name
+      - registrationStatus
+      - capabilities
+      - registeredAt
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceType:
+          const: HEATING_CONTROLLER
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        registrationStatus:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+        capabilities:
+          type: array
+          items:
+            type: string
+            enum:
+            - READ_TEMPERATURE
+            - SET_HEATING
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          contains:
+            const: SET_HEATING
+        registeredAt:
+          type: string
+          format: date-time
+    Room:
+      type: object
+      additionalProperties: false
+      required:
+      - roomId
+      - homeId
+      - name
+      properties:
+        roomId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    RoomInput:
+      type: object
+      additionalProperties: false
+      required:
+      - homeId
+      - name
+      properties:
+        homeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    RoomPatch:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    RoomPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      description: nextCursor = null означает конец списка. Порядок стабилен; курсор связан с фильтрами.
+  responses:
+    BadRequest:
+      description: Некорректные параметры или тело запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: JWT отсутствует, недействителен или просрочен; для входа — неверные учётные данные.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          description: Bearer для защищённых пользовательских маршрутов.
+    Forbidden:
+      description: Недостаточно прав на дом или внутренний маршрут.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Конфликт с текущим состоянием ресурса или нарушение уникальности.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Превышена частота запросов.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    Unavailable:
+      description: Хранилище или обязательный зависимый сервис недоступен. Проверка прав не обходится.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Рекомендуемая задержка в секундах.
+    InternalError:
+      description: Непредвиденная внутренняя ошибка. Ответ не содержит стек вызовов или секреты.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

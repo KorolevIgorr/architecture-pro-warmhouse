@@ -1,0 +1,58 @@
+@startuml containers
+!include <C4/C4_Container>
+' C4 notation: https://c4model.com/diagrams/container
+
+title WarmHouse — C4 Containers (To-Be)
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName SansSerif
+skinparam shadowing false
+
+Person(user, "Пользователь", "Просматривает температуру и управляет отоплением своего дома")
+
+System_Boundary(warmhouse, "WarmHouse") {
+    Container(web, "Веб-приложение", "TypeScript / React", "Вход, дома, устройства, температура и состояние команд отопления")
+    Container(gateway, "API Gateway", "Nginx", "Единая точка входа; TLS, маршрутизация и ограничение частоты запросов")
+
+    Container(devices, "Device Service", "JavaScript / Node.js", "Регистрация датчиков и контроллеров; привязка к дому; отключение устройств")
+    Container(telemetry, "Telemetry Service", "Python / FastAPI", "Фоновый сбор показаний; текущая температура, история и актуальность данных")
+    Container(heating, "Heating Service", "Java / Spring Boot", "Команды включения/выключения; фоновое исполнение и подтверждённое состояние")
+    Container(access, "Home Access Service", "Java / Spring Boot", "Учётные записи, вход и JWT; дома, участники и права доступа")
+
+    ContainerDb(devicesDb, "devices_db", "PostgreSQL", "Устройства: deviceId, внешний ID, homeId, тип и состояние регистрации")
+    ContainerDb(telemetryDb, "telemetry_db", "PostgreSQL", "Измерения с homeId и sensorId; время измерения; lease фонового сбора")
+    ContainerDb(heatingDb, "heating_db", "PostgreSQL", "Команды и очередь исполнения; желаемое и подтверждённое состояние")
+    ContainerDb(accessDb, "access_db", "PostgreSQL", "Пользователи, хэши паролей, дома, участники и refresh-сессии")
+}
+
+System_Ext(sensors, "Датчики / API температуры", "Показания датчиков через API; адаптер к оборудованию")
+System_Ext(controllers, "API контроллеров отопления", "Установка состояния ON/OFF по commandId; подтверждение и чтение состояния")
+
+Rel_D(user, web, "Использует", "HTTPS")
+Rel_D(web, gateway, "Вход; запросы и команды; опрос статуса commandId", "HTTPS / JSON; JWT")
+Rel_D(gateway, devices, "/devices — регистрация и просмотр", "HTTPS / JSON; JWT")
+Rel_D(gateway, telemetry, "/temperatures — текущие показания и история", "HTTPS / JSON; JWT")
+Rel_D(gateway, heating, "/heating — POST: 202 + commandId; GET: статус", "HTTPS / JSON; JWT; Idempotency-Key")
+Rel_R(gateway, access, "/auth, /homes — вход и управление домами", "HTTPS / JSON")
+
+Rel_D(devices, devicesDb, "Читает и изменяет реестр", "SQL / TLS")
+Rel_D(telemetry, telemetryDb, "Сохраняет и читает измерения", "SQL / TLS")
+Rel_D(heating, heatingDb, "Сохраняет команды, очередь и результаты", "SQL / TLS")
+Rel_D(access, accessDb, "Хранит пользователей, дома и права", "SQL / TLS")
+
+Rel(telemetry, devices, "Получает активные датчики и их homeId", "HTTPS / JSON; mTLS")
+Rel(heating, devices, "Проверяет контроллер, его homeId и доступность", "HTTPS / JSON; mTLS")
+Rel(devices, access, "Получает JWKS; проверяет права на дом", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel(telemetry, access, "Получает JWKS; проверяет право просмотра", "HTTPS / JSON; mTLS + JWT пользователя")
+Rel(heating, access, "Получает JWKS; проверяет право управления", "HTTPS / JSON; mTLS + JWT пользователя")
+
+Rel_D(telemetry, sensors, "Фоновый опрос с ограниченным параллелизмом", "HTTPS / JSON")
+Rel_D(heating, controllers, "SET ON/OFF; commandId; подтверждение / сверка", "HTTPS / JSON")
+
+note bottom of gateway
+  Каждый сервис проверяет JWT самостоятельно.
+  Права проверяются для конкретного homeId.
+  Внутренние API требуют идентификацию сервиса по mTLS.
+end note
+
+SHOW_LEGEND()
+@enduml
